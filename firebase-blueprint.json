@@ -1,0 +1,145 @@
+{
+  "entities": {
+    "AnalysisRecord": {
+      "title": "AnalysisRecord",
+      "description": "A saved BriefReady client request analysis belonging strictly to a single authenticated user.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique document ID matching the path parameter.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user who owns this analysis record.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Short human-readable summary title derived from the original request.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "originalInput": {
+          "type": "string",
+          "description": "The exact client request text that was analysed.",
+          "minLength": 1,
+          "maxLength": 6000
+        },
+        "projectType": {
+          "type": "string",
+          "description": "Classified project type.",
+          "enum": ["website", "app", "branding", "content", "other", "unknown"]
+        },
+        "gateState": {
+          "type": "string",
+          "description": "Start-work gate status.",
+          "enum": ["not_ready", "partly_ready", "ready"]
+        },
+        "openBlocking": {
+          "type": "array",
+          "description": "Labels of blocking gate decisions still open."
+        },
+        "generatedBrief": {
+          "type": "string",
+          "description": "Current editable draft project brief text.",
+          "maxLength": 20000
+        },
+        "checklistText": {
+          "type": "string",
+          "description": "Formatted checklist text.",
+          "maxLength": 10000
+        },
+        "questionsText": {
+          "type": "string",
+          "description": "Formatted client questions text.",
+          "maxLength": 10000
+        },
+        "aiUsed": {
+          "type": "boolean",
+          "description": "Whether AI candidate extraction contributed verified findings."
+        },
+        "analysisMode": {
+          "type": "string",
+          "description": "Engine mode used for the analysis.",
+          "enum": ["ai_verified", "rule_engine"]
+        },
+        "findingsCount": {
+          "type": "number",
+          "description": "Total number of evidence-locked findings."
+        },
+        "confirmedCount": {
+          "type": "number",
+          "description": "Number of confirmed findings."
+        },
+        "unclearCount": {
+          "type": "number",
+          "description": "Number of unclear findings."
+        },
+        "missingCount": {
+          "type": "number",
+          "description": "Number of missing items."
+        },
+        "issuesSummary": {
+          "type": "array",
+          "description": "List of identified unclear and missing issues for quick scanning and search."
+        },
+        "resultSnapshot": {
+          "type": "object",
+          "description": "Structured analysis payload containing keys, findings, missing items, checklist, questions, gate, and vague terms."
+        },
+        "overrides": {
+          "type": "array",
+          "description": "Accepted client reply overrides applied to this analysis."
+        },
+        "changeHistory": {
+          "type": "array",
+          "description": "Chronological log of client reply review actions."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the analysis record was first saved."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the analysis record was last updated."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "title",
+        "originalInput",
+        "projectType",
+        "gateState",
+        "openBlocking",
+        "generatedBrief",
+        "checklistText",
+        "questionsText",
+        "aiUsed",
+        "analysisMode",
+        "findingsCount",
+        "confirmedCount",
+        "unclearCount",
+        "missingCount",
+        "issuesSummary",
+        "resultSnapshot",
+        "overrides",
+        "changeHistory",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/analyses/{analysisId}": {
+      "schema": { "$ref": "#/entities/AnalysisRecord" },
+      "description": "Per-user private collection of saved BriefReady analysis records."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "BriefReady",
+  "description": "Turn scattered client requests into evidence-backed project briefs with persistent analysis history, client reply merging, and Vercel-ready deployment.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

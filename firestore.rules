@@ -1,0 +1,173 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isStringListBounded(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isMapListBounded(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is map);
+    }
+
+    function allowedAnalysisKeys() {
+      return [
+        'id',
+        'ownerId',
+        'title',
+        'originalInput',
+        'projectType',
+        'gateState',
+        'openBlocking',
+        'generatedBrief',
+        'checklistText',
+        'questionsText',
+        'aiUsed',
+        'analysisMode',
+        'findingsCount',
+        'confirmedCount',
+        'unclearCount',
+        'missingCount',
+        'issuesSummary',
+        'resultSnapshot',
+        'overrides',
+        'changeHistory',
+        'createdAt',
+        'updatedAt'
+      ];
+    }
+
+    function isValidGate(gate) {
+      return gate is map
+        && gate.keys().hasAll(['state', 'open_blocking'])
+        && gate.keys().hasOnly(['state', 'open_blocking'])
+        && gate.state in ['not_ready', 'partly_ready', 'ready']
+        && isStringListBounded(gate.open_blocking, 10);
+    }
+
+    function isValidResultSnapshot(snap) {
+      return snap is map
+        && snap.keys().hasAll(['project_type', 'gate', 'keys', 'findings', 'missing', 'checklist', 'questions', 'vague_terms', 'ai_used', 'analysis_mode'])
+        && snap.keys().hasOnly(['project_type', 'gate', 'keys', 'findings', 'missing', 'checklist', 'questions', 'vague_terms', 'ai_used', 'analysis_mode', 'ai_warning'])
+        && snap.project_type is string && snap.project_type.size() <= 32
+        && isValidGate(snap.gate)
+        && snap.keys is list && snap.keys.size() <= 20
+        && snap.findings is list && snap.findings.size() <= 120
+        && snap.missing is list && snap.missing.size() <= 25
+        && snap.checklist is list && snap.checklist.size() <= 40
+        && snap.questions is list && snap.questions.size() <= 20
+        && snap.vague_terms is list && snap.vague_terms.size() <= 60
+        && snap.ai_used is bool
+        && snap.analysis_mode in ['ai_verified', 'rule_engine']
+        && (!('ai_warning' in snap) || (snap.ai_warning is string && snap.ai_warning.size() <= 500));
+    }
+
+    function isValidAnalysisRecord(data, userId, analysisId) {
+      return data.keys().hasAll(allowedAnalysisKeys())
+        && data.keys().hasOnly(allowedAnalysisKeys())
+        && isValidId(data.id)
+        && data.id == analysisId
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.originalInput is string && data.originalInput.size() >= 1 && data.originalInput.size() <= 6000
+        && data.projectType in ['website', 'app', 'branding', 'content', 'other', 'unknown']
+        && data.gateState in ['not_ready', 'partly_ready', 'ready']
+        && isStringListBounded(data.openBlocking, 10)
+        && data.generatedBrief is string && data.generatedBrief.size() <= 20000
+        && data.checklistText is string && data.checklistText.size() <= 10000
+        && data.questionsText is string && data.questionsText.size() <= 10000
+        && data.aiUsed is bool
+        && data.analysisMode in ['ai_verified', 'rule_engine']
+        && data.findingsCount is int && data.findingsCount >= 0 && data.findingsCount <= 200
+        && data.confirmedCount is int && data.confirmedCount >= 0 && data.confirmedCount <= 200
+        && data.unclearCount is int && data.unclearCount >= 0 && data.unclearCount <= 200
+        && data.missingCount is int && data.missingCount >= 0 && data.missingCount <= 200
+        && isStringListBounded(data.issuesSummary, 40)
+        && isValidResultSnapshot(data.resultSnapshot)
+        && isMapListBounded(data.overrides, 40)
+        && isStringListBounded(data.changeHistory, 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId}/analyses/{analysisId} {
+      allow get: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(analysisId)
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isOwner(userId)
+        && existing().ownerId == request.auth.uid;
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(analysisId)
+        && isValidAnalysisRecord(incoming(), userId, analysisId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(analysisId)
+        && isValidAnalysisRecord(incoming(), userId, analysisId)
+        && existing().ownerId == request.auth.uid
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().originalInput == existing().originalInput
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'projectType',
+          'gateState',
+          'openBlocking',
+          'generatedBrief',
+          'checklistText',
+          'questionsText',
+          'aiUsed',
+          'analysisMode',
+          'findingsCount',
+          'confirmedCount',
+          'unclearCount',
+          'missingCount',
+          'issuesSummary',
+          'resultSnapshot',
+          'overrides',
+          'changeHistory',
+          'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(analysisId)
+        && existing().ownerId == request.auth.uid;
+    }
+  }
+}

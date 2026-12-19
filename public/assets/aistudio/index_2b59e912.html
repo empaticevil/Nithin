@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BriefReady</title>
+<style>
+:root{--bg:#f6f7f4;--ink:#17233a;--mute:#5a6475;--line:#d5d9d0;--card:#fff;--ok:#bfe6cf;--okt:#14532d;--un:#ffdf8a;--unt:#6b4a00;--ms:#c2410c;--acc:#17233a;--accf:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#10151f;--ink:#e8ecf3;--mute:#9aa4b5;--line:#2a3345;--card:#171e2b;--ok:#1f5a3a;--okt:#c9f0d9;--un:#6b5200;--unt:#ffe9a8;--ms:#fb923c;--acc:#e8ecf3;--accf:#10151f}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+h1,h2,h3{font-family:Georgia,"Iowan Old Style",serif;margin:0}
+header{padding:28px 5vw 8px}h1{font-size:2rem}header p{margin:4px 0 0;color:var(--mute);max-width:60ch}
+main{padding:12px 5vw 60px;display:grid;gap:18px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:16px}
+textarea{width:100%;min-height:120px;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:10px;resize:vertical}
+button{font:inherit;cursor:pointer;border:1px solid var(--ink);background:transparent;color:var(--ink);border-radius:4px;padding:7px 14px}
+button.pri{background:var(--acc);color:var(--accf)}button:focus-visible,textarea:focus-visible,.card:focus-visible{outline:3px solid #2563eb;outline-offset:2px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}.mute{color:var(--mute);font-size:.9rem}
+.err{color:var(--ms);font-weight:600}
+#review,#reply{display:none}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:18px}@media(max-width:800px){.two{grid-template-columns:1fr}}
+#orig{white-space:pre-wrap;font-family:Georgia,serif;line-height:1.7}
+mark{padding:1px 2px;border-radius:2px;color:inherit}mark.confirmed{background:var(--ok)}mark.unclear{background:var(--un)}mark.active{outline:3px solid var(--ink)}
+.card{border:1px solid var(--line);border-left-width:6px;border-radius:4px;padding:8px 12px;margin:8px 0;cursor:pointer}
+.card.confirmed{border-left-color:#16a34a}.card.unclear{border-left-color:#d99a00}.card.missing{border-left-color:var(--ms);border-style:dashed;border-left-style:solid;cursor:default}
+.tag{font-weight:700;font-size:.85rem}.q{font-style:italic;color:var(--mute)}
+.gate{display:inline-block;font-weight:700;padding:6px 14px;border-radius:4px;border:2px solid}
+.gate.not_ready{color:var(--ms)}.gate.partly_ready{color:var(--unt);background:var(--un)}.gate.ready{color:var(--okt);background:var(--ok)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.chip{border:1px solid var(--line);border-radius:99px;padding:2px 10px;font-size:.85rem}
+.chip.confirmed::before{content:"\2713 "}.chip.unclear::before{content:"? "}.chip.missing::before{content:"\2717 "}
+.prop{border:1px solid var(--line);border-radius:4px;padding:10px;margin:8px 0}.prop textarea{min-height:50px;margin-top:6px}
+ul.hist{padding-left:18px;margin:6px 0}
+
+/* --- Second cinematic welcome intro: additive background layer only --- */
+#br-second-intro{position:fixed;inset:0;z-index:9998;display:grid;place-items:center;overflow:hidden;background:#05070d;color:#fff;opacity:1;visibility:visible;transition:opacity .85s ease,visibility .85s ease;isolation:isolate}
+#br-second-intro.br-second-show{opacity:1;visibility:visible}
+#br-second-intro.br-second-exit{opacity:0;visibility:hidden;pointer-events:none}
+#br-second-intro .br-second-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-3;filter:saturate(.62) brightness(.55)}
+#br-second-intro .br-second-overlay{position:absolute;inset:0;z-index:-2;background:linear-gradient(115deg,rgba(3,7,18,.78),rgba(7,23,48,.45) 52%,rgba(3,7,18,.78)),radial-gradient(ellipse at 50% 45%,rgba(59,130,246,.2),transparent 58%)}
+#br-second-intro .br-second-lines{position:absolute;inset:0;z-index:-1;opacity:.22;background:linear-gradient(transparent 97%,rgba(255,255,255,.22) 100%),linear-gradient(90deg,transparent 97%,rgba(255,255,255,.14) 100%);background-size:100% 5px,72px 100%;mask-image:linear-gradient(transparent,#000 22%,#000 80%,transparent)}
+#br-second-intro .br-second-inner{width:min(92vw,1000px);padding:30px;text-align:center;animation:br-second-rise 1.15s cubic-bezier(.22,1,.36,1) both}
+#br-second-intro .br-second-label{font:600 10px Inter,system-ui,sans-serif;letter-spacing:.42em;text-transform:uppercase;color:#b9d5ff}
+#br-second-intro h2{margin:24px 0 18px;font:italic 500 clamp(38px,7vw,86px)/.98 Georgia,serif;letter-spacing:-.04em;color:#f8fbff;text-shadow:0 0 38px rgba(147,197,253,.3)}
+#br-second-intro .br-second-copy{max-width:660px;margin:0 auto;color:rgba(235,242,255,.8);font:300 clamp(13px,1.5vw,17px)/1.85 Inter,system-ui,sans-serif}
+#br-second-intro .br-second-quote{max-width:700px;margin:38px auto 0;padding-top:22px;border-top:1px solid rgba(255,255,255,.22);color:rgba(235,242,255,.76);font:italic clamp(16px,2.1vw,24px)/1.55 Georgia,serif}
+#br-second-intro .br-second-cta{margin-top:30px;padding:13px 29px;border:1px solid rgba(255,255,255,.72);border-radius:999px;background:rgba(255,255,255,.92);color:#071326;font:600 11px Inter,system-ui,sans-serif;letter-spacing:.16em;text-transform:uppercase;cursor:pointer;box-shadow:0 0 32px rgba(147,197,253,.2);transition:transform .25s,box-shadow .25s}
+#br-second-intro .br-second-cta:hover{transform:translateY(-3px);box-shadow:0 0 48px rgba(147,197,253,.38)}
+#br-second-intro .br-second-skip{display:block;margin:15px auto 0;border:0;background:transparent;color:rgba(255,255,255,.65);font:500 10px Inter,system-ui,sans-serif;letter-spacing:.18em;text-transform:uppercase;cursor:pointer}
+#br-second-intro .br-second-foot{position:absolute;bottom:22px;left:0;right:0;text-align:center;color:rgba(255,255,255,.52);font:9px Inter,system-ui,sans-serif;letter-spacing:.28em;text-transform:uppercase}
+@keyframes br-second-rise{from{opacity:0;transform:translateY(28px);filter:blur(8px)}to{opacity:1;transform:translateY(0);filter:blur(0)}}
+@media(prefers-reduced-motion:reduce){#br-second-intro *{animation:none!important;transition:none!important}}
+
+
+/* --- Always-on 3D ambient background behind the original BriefReady interface --- */
+body{position:relative;isolation:isolate;background:#080d18;color:#e8ecf3}
+#br-live-bg{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none;background:radial-gradient(ellipse at 50% 35%,#14243c 0%,#0b1424 44%,#070b13 100%)}
+#br-live-bg .br-bg-grid{position:absolute;left:-30%;right:-30%;bottom:-48%;height:100%;opacity:.25;background-image:linear-gradient(rgba(111,168,235,.22) 1px,transparent 1px),linear-gradient(90deg,rgba(111,168,235,.22) 1px,transparent 1px);background-size:58px 58px;transform:perspective(620px) rotateX(66deg);transform-origin:center top;mask-image:linear-gradient(to bottom,transparent,#000 22%,#000 75%,transparent)}
+#br-live-bg .br-bg-glow{position:absolute;width:58vw;max-width:760px;aspect-ratio:1;border-radius:50%;left:50%;top:44%;transform:translate(-50%,-50%);background:radial-gradient(circle,rgba(42,112,205,.18),rgba(22,54,94,.08) 42%,transparent 70%);filter:blur(16px);animation:br-bg-pulse 8s ease-in-out infinite alternate}
+#br-live-bg .br-bg-orbit{position:absolute;width:min(42vw,520px);aspect-ratio:1;left:8%;top:16%;border:1px solid rgba(147,197,253,.16);border-radius:50%;transform:rotateX(68deg) rotateZ(-24deg);box-shadow:0 0 70px rgba(59,130,246,.08),inset 0 0 55px rgba(59,130,246,.06);animation:br-bg-spin 34s linear infinite}
+#br-live-bg .br-bg-orbit:before,#br-live-bg .br-bg-orbit:after{content:"";position:absolute;inset:13%;border:1px solid rgba(203,213,225,.12);border-radius:50%}
+#br-live-bg .br-bg-orbit:after{inset:27%;border-color:rgba(96,165,250,.16)}
+#br-live-bg .br-bg-sphere{position:absolute;width:clamp(110px,17vw,220px);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 32% 26%,rgba(255,255,255,.92) 0%,rgba(191,219,254,.66) 3%,rgba(71,112,166,.55) 14%,rgba(17,35,62,.94) 47%,#050a12 72%);box-shadow:inset -18px -20px 34px rgba(0,0,0,.8),inset 9px 8px 18px rgba(255,255,255,.2),0 0 48px rgba(59,130,246,.16);opacity:.42;filter:saturate(.8);animation:br-bg-float 9s ease-in-out infinite}
+#br-live-bg .br-bg-sphere:after{content:"";position:absolute;inset:-14%;border:1px solid rgba(147,197,253,.28);border-radius:50%;transform:rotateX(70deg) rotateZ(25deg)}
+#br-live-bg .br-bg-sphere.one{right:7%;top:17%}
+#br-live-bg .br-bg-sphere.two{left:16%;bottom:8%;width:clamp(75px,11vw,145px);opacity:.27;animation-delay:-4s}
+#br-live-bg .br-bg-sphere.three{right:27%;bottom:-10%;width:clamp(90px,13vw,170px);opacity:.2;animation-delay:-6s}
+#br-live-bg .br-bg-streak{position:absolute;width:1px;height:40vh;top:10%;left:72%;background:linear-gradient(transparent,rgba(147,197,253,.28),transparent);transform:rotate(34deg);opacity:.45}
+header,main{position:relative;z-index:1}
+.panel{background:rgba(18,26,41,.86);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-color:rgba(148,163,184,.22);box-shadow:0 12px 40px rgba(0,0,0,.18)}
+textarea{background:rgba(7,13,24,.72);border-color:rgba(148,163,184,.25)}
+@keyframes br-bg-pulse{from{opacity:.55;transform:translate(-50%,-50%) scale(.9)}to{opacity:1;transform:translate(-50%,-50%) scale(1.13)}}
+@keyframes br-bg-spin{to{transform:rotateX(68deg) rotateZ(336deg)}}
+@keyframes br-bg-float{0%,100%{translate:0 0}50%{translate:0 -22px}}
+@media(max-width:700px){#br-live-bg .br-bg-orbit{width:72vw;left:-20%;top:10%}#br-live-bg .br-bg-sphere.one{right:-10%;top:10%}#br-live-bg .br-bg-sphere.two{left:-8%;bottom:5%}}
+@media(prefers-reduced-motion:reduce){#br-live-bg *{animation:none!important}}
+
+</style></head><body>
+<div id="br-live-bg" aria-hidden="true"><div class="br-bg-grid"></div><div class="br-bg-glow"></div><div class="br-bg-orbit"></div><div class="br-bg-sphere one"></div><div class="br-bg-sphere two"></div><div class="br-bg-sphere three"></div><div class="br-bg-streak"></div></div>
+
+
+<div id="br-second-intro" role="dialog" aria-modal="true" aria-label="BriefReady welcome">
+  <video class="br-second-video" autoplay muted loop playsinline preload="metadata" aria-hidden="true">
+    <source src="https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260613_180732_a54afbf6-b30d-470e-861f-669871f09f67.mp4" type="video/mp4">
+  </video>
+  <div class="br-second-overlay" aria-hidden="true"></div><div class="br-second-lines" aria-hidden="true"></div>
+  <div class="br-second-inner">
+    <div class="br-second-label">Think clearly · Build confidently</div>
+    <h2>Every great project<br>begins with clarity.</h2>
+    <p class="br-second-copy">BriefReady turns scattered client requests into structured project briefs, helping you see what is confirmed, what needs clarification, and what decisions come next.</p>
+    <p class="br-second-quote">“No assumptions. No missed details. Just a clearer path from the first request to the finished work.”</p>
+    <button class="br-second-cta" id="br-second-enter" type="button">Enter BriefReady&nbsp; ↗</button>
+    <button class="br-second-skip" id="br-second-skip" type="button">Skip welcome</button>
+  </div>
+  <div class="br-second-foot">BriefReady · Clarity before creation</div>
+</div>
+
+<header><h1>BriefReady</h1><p>Paste a client request. Get a draft brief that separates what was said, what is vague and what is missing, with the client's own words as proof.</p></header>
+<main>
+<section class="panel" aria-labelledby="t1"><h2 id="t1">Client request</h2>
+<p class="mute">Please do not paste confidential or personal data. If an AI key is configured, the text is sent to that provider for analysis; otherwise it is analysed on this server only and nothing is stored.</p>
+<label for="inp" class="mute">Paste the request</label>
+<textarea id="inp" maxlength="6000" placeholder="Build a modern shopping website quickly with a payment option."></textarea>
+<div class="row"><button class="pri" id="go">Analyse request</button><button id="ex">Try an example</button><span class="mute" id="cnt">0 / 6000</span><span class="err" id="err" role="alert"></span></div></section>
+
+<section id="review" aria-live="polite">
+<div class="panel"><h2>Start-work gate</h2><div class="row"><span id="gate" class="gate"></span><span class="mute" id="meta"></span></div><div class="chips" id="chips"></div></div>
+<div class="two" style="margin-top:18px">
+<div class="panel"><h2>Original request</h2><p class="mute"><mark class="confirmed">Confirmed</mark> <mark class="unclear">Unclear</mark> Select a card to find its phrase.</p><div id="orig"></div></div>
+<div class="panel"><h2>Findings</h2><div id="cards"></div></div></div>
+<div class="panel" style="margin-top:18px"><h2>Draft brief</h2><p class="mute">Everything here is a draft. Edit freely.</p>
+<label class="mute" for="brief">Brief</label><textarea id="brief" style="min-height:200px"></textarea>
+<div class="row"><button data-copy="brief">Copy brief</button></div>
+<div class="two" style="margin-top:12px"><div><h3>Checklist</h3><label class="mute" for="chk">Checklist</label><textarea id="chk"></textarea><div class="row"><button data-copy="chk">Copy checklist</button></div></div>
+<div><h3>Questions for the client</h3><label class="mute" for="qs">Questions</label><textarea id="qs"></textarea><div class="row"><button data-copy="qs">Copy questions</button></div></div></div></div>
+</section>
+
+<section id="reply" class="panel"><h2>Client reply</h2>
+<p class="mute">Paste the answer. Nothing changes until you accept it, and the original request is never edited.</p>
+<label class="mute" for="rin">Paste the reply</label><textarea id="rin"></textarea>
+<div class="row"><button class="pri" id="mg">Find updates</button><span class="err" id="err2" role="alert"></span></div>
+<div id="props"></div><h3>Change history</h3><ul class="hist" id="hist"><li class="mute">No changes yet.</li></ul></section>
+</main>
+
+<script>
+(() => {
+  const welcome = document.getElementById('br-second-intro');
+  if (!welcome) return;
+  const enterDashboard = () => {
+    welcome.classList.add('br-second-exit');
+    window.setTimeout(() => welcome.remove(), 900);
+  };
+  document.getElementById('br-second-enter')?.addEventListener('click', enterDashboard);
+  document.getElementById('br-second-skip')?.addEventListener('click', enterDashboard);
+})();
+</script>
+
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const S={text:'',ov:[],n:0,data:null,hist:[]};
+const EX="Build a modern shopping website quickly with a payment option.";
+const GL={not_ready:'Not ready',partly_ready:'Partly ready',ready:'Ready to start'};
+// Hosted site: use its own Vercel backend. Local Live Server preview:
+// send API requests to the deployed backend, so Python does not need to run on this PC.
+// Deployed Vercel app uses its own origin. Local development uses the FastAPI server.
+const isLocalPreview=['localhost','127.0.0.1'].includes(window.location.hostname);
+const configuredApi=(new URLSearchParams(window.location.search)).get('api')
+  || window.BRIEFREADY_API_BASE
+  || (isLocalPreview ? 'http://127.0.0.1:8000' : window.location.origin);
+const API=String(configuredApi).replace(/\/$/,'');
+async function post(u,b){
+  let r;
+  try {
+    r=await fetch(API+u,{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',
+      headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(b)});
+  } catch(e) {
+    const where=API+u;
+    throw new Error(`Could not connect to the BriefReady API at ${where}. ${e && e.message ? e.message : 'Network request failed.'} Check that the Vercel deployment is available and that its API allows browser requests.`);
+  }
+  const raw=await r.text();
+  let j={};
+  try { j=raw?JSON.parse(raw):{}; } catch(e) { throw new Error(`The BriefReady server returned a non-JSON response (HTTP ${r.status}). Check the Vercel deployment logs.`); }
+  if(!r.ok) {
+    const detail=typeof j.detail==='string'?j.detail:(j.detail?JSON.stringify(j.detail):'');
+    throw new Error(detail||`BriefReady API request failed (HTTP ${r.status}).`);
+  }
+  return j;
+}
+$('#inp').oninput=e=>$('#cnt').textContent=e.target.value.length+' / 6000';
+$('#ex').onclick=()=>{$('#inp').value=EX;$('#inp').oninput({target:$('#inp')})};
+$('#go').onclick=async()=>{
+ $('#err').textContent=''; S.text=$('#inp').value; S.ov=[]; S.n=0; S.hist=[]; $('#props').innerHTML='';
+ const btn=$('#go'); btn.disabled=true; btn.textContent='Analysing…';
+ try { await run(); $('#reply').style.display='block'; hist(); }
+ catch(e) { $('#err').textContent=e.message; }
+ finally { btn.disabled=false; btn.textContent='Analyse request'; }
+};
+async function run(){S.data=await post('/api/analyse',{text:S.text,overrides:S.ov});render()}
+function render(){const d=S.data;$('#review').style.display='block';
+ const g=$('#gate');g.className='gate '+d.gate.state;g.textContent=GL[d.gate.state];
+ $('#meta').textContent=(d.gate.open_blocking.length?'Open: '+d.gate.open_blocking.join(', ')+'. ':'All five key decisions are settled. ')+'Advisory only: you decide. Project type: '+d.project_type+(d.ai_used?'. AI-assisted draft.':'. Rule-based draft.');
+ $('#chips').innerHTML=d.keys.filter(k=>k.gate).map(k=>`<span class="chip ${k.status}">${esc(k.label)}: ${k.status}</span>`).join('');
+ const fs=d.findings.filter(f=>f.start!=null).sort((a,b)=>a.start-b.start);let o='',p=0;
+ for(const f of fs){if(f.start<p)continue;o+=esc(S.text.slice(p,f.start))+`<mark class="${f.label}" id="m-${f.id}">${esc(S.text.slice(f.start,f.end))}</mark>`;p=f.end}
+ $('#orig').innerHTML=o+esc(S.text.slice(p));
+ const card=(f)=>`<div class="card ${f.label}" tabindex="0" role="button" data-id="${f.id}"><span class="tag">${f.label==='confirmed'?'Confirmed':'Unclear'}</span> ${esc(f.item)}<div class="q">"${esc(f.quote)}" (${esc(f.source)})</div></div>`;
+ $('#cards').innerHTML=d.findings.map(card).join('')+d.missing.map(m=>`<div class="card missing"><span class="tag">Missing${m.blocking?' (blocking)':''}</span> ${esc(m.why)}</div>`).join('');
+ document.querySelectorAll('.card[data-id]').forEach(c=>{const go=()=>{document.querySelectorAll('mark.active').forEach(m=>m.classList.remove('active'));const m=$('#m-'+c.dataset.id);if(m){m.classList.add('active');m.scrollIntoView({block:'center',behavior:'smooth'})}};c.onclick=go;c.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}}});
+ $('#chk').value=d.checklist.map(c=>(c.tbc?'[ ] ':'[x] ')+c.text+(c.source&&c.source!=='request'?' ('+c.source+')':'')).join('\n');
+ $('#qs').value=d.questions.map((q,i)=>`${i+1}. ${q.text}`).join('\n');
+ $('#brief').value=`PROJECT BRIEF (draft)\nType: ${d.project_type}\nStatus: ${GL[d.gate.state]}\n\nOriginal request:\n"${S.text}"\n\nConfirmed:\n${d.checklist.filter(c=>!c.tbc).map(c=>'- '+c.text).join('\n')||'- nothing yet'}\n\nTo be confirmed:\n${d.checklist.filter(c=>c.tbc).map(c=>'- '+c.text).join('\n')||'- nothing'}\n\nQuestions for the client:\n${$('#qs').value}`}
+document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=async()=>{const t=$('#'+b.dataset.copy);try{await navigator.clipboard.writeText(t.value)}catch(e){t.select();document.execCommand('copy')}const o=b.textContent;b.textContent='Copied';setTimeout(()=>b.textContent=o,1200)});
+$('#mg').onclick=async()=>{
+ $('#err2').textContent=''; const btn=$('#mg'); btn.disabled=true; btn.textContent='Checking reply…';
+ try { const r=await post('/api/merge-reply',{text:S.text,reply:$('#rin').value,overrides:S.ov}); S.n++; S.src='Client reply '+S.n; props(r); }
+ catch(e) { $('#err2').textContent=e.message; }
+ finally { btn.disabled=false; btn.textContent='Find updates'; }
+};
+function props(r){const el=$('#props');el.innerHTML='';
+ if(!r.proposals.length&&!r.conflicts.length)el.innerHTML='<p class="mute">No updates found for open items.</p>';
+ r.proposals.forEach(p=>{const d=document.createElement('div');d.className='prop';
+  d.innerHTML=`<b>${esc(p.label)}</b>: ${p.type==='still_vague'?'the reply is still vague, so this stays Unclear':'proposed as Confirmed'}<div class="q">Quote from ${S.src}</div><label class="mute">Edit quote</label><textarea>${esc(p.quote)}</textarea><div class="row"><button class="pri">Accept</button><button>Reject</button></div>`;
+  const [a,j]=d.querySelectorAll('button');
+  a.onclick=async()=>{if(p.type!=='still_vague')S.ov.push({key:p.key,quote:d.querySelector('textarea').value,item:p.item,source:S.src});S.hist.push(`${S.src}: ${p.label} ${p.type==='still_vague'?'kept Unclear':'confirmed'}`);d.remove();await run();hist()};
+  j.onclick=()=>{S.hist.push(`${S.src}: ${p.label} proposal rejected`);d.remove();hist()};el.appendChild(d)});
+ r.conflicts.forEach(c=>{const d=document.createElement('div');d.className='prop';
+  d.innerHTML=`<b>Conflict: ${esc(c.label)}</b><div>Original: "${esc(c.original)}"</div><div>Reply: "${esc(c.reply)}"${c.vague?' (also vague)':''}</div><p class="mute">The tool does not decide who is right.</p><div class="row"><button>Use the reply</button><button>Keep the original</button></div>`;
+  const [u,k]=d.querySelectorAll('button');
+  u.onclick=async()=>{S.ov.push({key:c.key,quote:c.reply,item:c.label,source:S.src});S.hist.push(`${S.src}: ${c.label} conflict resolved with the reply`);d.remove();await run();hist()};
+  k.onclick=()=>{S.hist.push(`${S.src}: ${c.label} conflict, original kept`);d.remove();hist()};el.appendChild(d)});
+ if(r.unassigned.length){const d=document.createElement('div');d.className='prop';d.innerHTML='<b>Unassigned client statements</b><ul>'+r.unassigned.map(s=>`<li>${esc(s)}</li>`).join('')+'</ul>';el.appendChild(d)}}
+function hist(){$('#hist').innerHTML=S.hist.length?S.hist.map(h=>`<li>${esc(h)}</li>`).join(''):'<li class="mute">No changes yet.</li>'}
+</script></body></html>
