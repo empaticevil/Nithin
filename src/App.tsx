@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { History, LogIn, LogOut, Sparkles } from 'lucide-react';
+import { History, LogIn, LogOut, Zap } from 'lucide-react';
 import {
   formatBrief,
   formatChecklist,
@@ -8,13 +8,12 @@ import {
   GATE_LABEL,
   MAX_CHARS,
 } from '../shared/engine';
-import type { AnalysisResult, OverrideItem, SavedAnalysisRecord } from '../shared/types';
-import { AmbientBackground } from './components/AmbientBackground';
+import type { AnalysisResult, DecisionKey, OverrideItem, SavedAnalysisRecord } from '../shared/types';
+import { BriefReady3DStage } from './components/BriefReady3DStage';
 import { ClientReplyPanel } from './components/ClientReplyPanel';
 import { HistoryDrawer } from './components/HistoryDrawer';
 import { OriginalHighlighted } from './components/OriginalHighlighted';
-import { WelcomeIntro } from './components/WelcomeIntro';
-import { apiAnalyse } from './lib/api';
+import { apiAnalyseFast } from './lib/api';
 import { auth, signInWithGoogle, signOutUser, testFirestoreConnection } from './lib/firebase';
 import {
   buildRecordDraft,
@@ -27,8 +26,6 @@ import {
   updateCloudRecord,
   upsertLocalRecord,
 } from './lib/historyStore';
-
-const INTRO_SESSION_KEY = 'briefready_intro_dismissed';
 
 const DEFAULT_EXAMPLE = 'Build a modern shopping website quickly with a payment option.';
 
@@ -59,13 +56,6 @@ const SAMPLE_OPTIONS: Array<{ label: string; text: string }> = [
 type CopyTarget = 'brief' | 'chk' | 'qs';
 
 export default function App() {
-  const [showIntro, setShowIntro] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    if (new URLSearchParams(window.location.search).get('autostart') === '1') return false;
-    return window.sessionStorage.getItem(INTRO_SESSION_KEY) !== '1';
-  });
-
-  // Auth & persistence state
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState('');
@@ -88,6 +78,7 @@ export default function App() {
   const [activeRecordId, setActiveRecordId] = useState<string | null>(null);
   const [activeCreatedAt, setActiveCreatedAt] = useState<string | undefined>(undefined);
   const [activeFindingId, setActiveFindingId] = useState<string | null>(null);
+  const [selectedGateKey, setSelectedGateKey] = useState<DecisionKey | null>(null);
 
   // Editable draft outputs
   const [briefText, setBriefText] = useState('');
@@ -95,7 +86,7 @@ export default function App() {
   const [questionsText, setQuestionsText] = useState('');
 
   // Status & errors
-  const [analysing, setAnalysing] = useState(false);
+  const [aiRefining, setAiRefining] = useState(false);
   const [saveMessage, setSaveMessage] = useState('');
   const [savingEdits, setSavingEdits] = useState(false);
   const [error, setError] = useState('');
@@ -106,18 +97,20 @@ export default function App() {
   });
 
   const reviewRef = useRef<HTMLElement | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
-  // Startup connection check & Auth listener
   useEffect(() => {
     void testFirestoreConnection();
     const unsub = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
       setAuthReady(true);
     });
-    return unsub;
+    return () => {
+      unsub();
+      abortRef.current?.abort();
+    };
   }, []);
 
-  // Load user-specific history from Firestore when signed in, else local browser history
   const refreshHistory = useCallback(async (currentUser: User | null) => {
     setHistoryError('');
     setLocalRecordsSnapshot(loadLocalHistory());
@@ -142,11 +135,6 @@ export default function App() {
     if (!authReady) return;
     void refreshHistory(user);
   }, [authReady, user, refreshHistory]);
-
-  const dismissIntro = () => {
-    window.sessionStorage.setItem(INTRO_SESSION_KEY, '1');
-    setShowIntro(false);
-  };
 
   const handleSignIn = async () => {
     setAuthError('');
@@ -217,41 +205,67 @@ export default function App() {
     [user],
   );
 
-  const handleAnalyse = async () => {
+  const applyResultToWorkspace = useCallback((textToAnalyse: string, result: AnalysisResult) => {
+    const nextBrief = formatBrief(textToAnalyse, result);
+    const nextChecklist = formatChecklist(result);
+    const nextQuestions = formatQuestions(result);
+    setAnalysis(result);
+    setBriefText(nextBrief);
+    setChecklistText(nextChecklist);
+    setQuestionsText(nextQuestions);
+    return { nextBrief, nextChecklist, nextQuestions };
+  }, []);
+
+  const handleAnalyse = async (overrideText?: string) => {
+    const targetText = typeof overrideText === 'string' ? overrideText : inputText;
     setError('');
     setSaveMessage('');
-    if (!inputText.trim()) {
+    if (!targetText.trim()) {
       setError('The request is empty. Paste some text first.');
       return;
     }
-    if (inputText.length > MAX_CHARS) {
+    if (targetText.length > MAX_CHARS) {
       setError(`The request is over ${MAX_CHARS} characters. Shorten it and try again.`);
       return;
     }
 
-    setAnalysing(true);
-    try {
-      const textToAnalyse = inputText;
-      const result = await apiAnalyse(textToAnalyse, [], true);
-      const nextBrief = formatBrief(textToAnalyse, result);
-      const nextChecklist = formatChecklist(result);
-      const nextQuestions = formatQuestions(result);
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
 
-      setAnalysedText(textToAnalyse);
-      setOverrides([]);
-      setChangeHistory([]);
-      setReplyCounter(0);
-      setActiveFindingId(null);
-      setAnalysis(result);
-      setBriefText(nextBrief);
-      setChecklistText(nextChecklist);
-      setQuestionsText(nextQuestions);
+    setAnalysedText(targetText);
+    setOverrides([]);
+    setChangeHistory([]);
+    setReplyCounter(0);
+    setActiveFindingId(null);
+    setSelectedGateKey(null);
+    setAiRefining(true);
+
+    let baselineApplied = false;
+
+    try {
+      const finalResult = await apiAnalyseFast(targetText, [], {
+        useAi: true,
+        signal: controller.signal,
+        onBaseline: (baseline) => {
+          if (controller.signal.aborted) return;
+          baselineApplied = true;
+          applyResultToWorkspace(targetText, baseline);
+        },
+      });
+
+      if (controller.signal.aborted) return;
+
+      const { nextBrief, nextChecklist, nextQuestions } = applyResultToWorkspace(
+        targetText,
+        finalResult,
+      );
 
       try {
         const saved = await persistRecord({
           isUpdate: false,
-          originalInput: textToAnalyse,
-          result,
+          originalInput: targetText,
+          result: finalResult,
           brief: nextBrief,
           checklist: nextChecklist,
           questions: nextQuestions,
@@ -270,14 +284,15 @@ export default function App() {
           `Analysis complete, but history save failed: ${saveErr instanceof Error ? saveErr.message : 'Unknown error'}`,
         );
       }
-
-      window.requestAnimationFrame(() => {
-        reviewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not analyse request.');
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (!baselineApplied) {
+        setError(err instanceof Error ? err.message : 'Could not analyse request.');
+      }
     } finally {
-      setAnalysing(false);
+      if (abortRef.current === controller) {
+        setAiRefining(false);
+      }
     }
   };
 
@@ -285,17 +300,11 @@ export default function App() {
     const nextOverrides = [...overrides.filter((o) => o.key !== override.key), override];
     const nextHistory = [...changeHistory, historyEntry];
 
-    const result = await apiAnalyse(analysedText, nextOverrides, false);
-    const nextBrief = formatBrief(analysedText, result);
-    const nextChecklist = formatChecklist(result);
-    const nextQuestions = formatQuestions(result);
+    const result = await apiAnalyseFast(analysedText, nextOverrides, { useAi: false });
+    const { nextBrief, nextChecklist, nextQuestions } = applyResultToWorkspace(analysedText, result);
 
     setOverrides(nextOverrides);
     setChangeHistory(nextHistory);
-    setAnalysis(result);
-    setBriefText(nextBrief);
-    setChecklistText(nextChecklist);
-    setQuestionsText(nextQuestions);
 
     if (activeRecordId) {
       const saved = await persistRecord({
@@ -363,6 +372,8 @@ export default function App() {
   };
 
   const handleReopenRecord = (record: SavedAnalysisRecord) => {
+    abortRef.current?.abort();
+    setAiRefining(false);
     setInputText(record.originalInput);
     setAnalysedText(record.originalInput);
     setAnalysis(record.resultSnapshot);
@@ -374,6 +385,7 @@ export default function App() {
     setActiveRecordId(record.id);
     setActiveCreatedAt(record.createdAtIso);
     setActiveFindingId(null);
+    setSelectedGateKey(null);
     setError('');
     setSaveMessage(`Reopened saved analysis from ${new Date(record.updatedAtIso).toLocaleString()}.`);
     setHistoryOpen(false);
@@ -432,14 +444,26 @@ export default function App() {
     }
   };
 
-  const handleSelectFinding = (id: string) => {
+  const handleSelectFinding = (id: string, key?: DecisionKey) => {
     setActiveFindingId(id);
+    if (key) setSelectedGateKey(key);
     window.requestAnimationFrame(() => {
       const markEl = document.getElementById(`m-${id}`);
       if (markEl) {
         markEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
       }
     });
+  };
+
+  const handleSelectGateKey = (key: DecisionKey) => {
+    setSelectedGateKey(key);
+    if (!analysis) return;
+    const matching = analysis.findings.find((f) => f.key === key && f.start !== null);
+    if (matching) {
+      handleSelectFinding(matching.id, key);
+    } else {
+      reviewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   };
 
   const handleCopy = async (target: CopyTarget, value: string) => {
@@ -470,10 +494,11 @@ export default function App() {
     }, 1600);
   };
 
-  const handleClearRequest = () => {
-    setInputText('');
-    setError('');
-    setSaveMessage('');
+  const handleTextareaKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      e.preventDefault();
+      void handleAnalyse();
+    }
   };
 
   const copyLabel = (target: CopyTarget, defaultLabel: string) => {
@@ -484,179 +509,249 @@ export default function App() {
 
   return (
     <>
-      <AmbientBackground />
-      <WelcomeIntro open={showIntro} onEnter={dismissIntro} />
+      {/* Strict 3-Zone Top Bar */}
+      <header className="br-topbar">
+        <a href="#workspace" className="br-brand">
+          BriefReady
+        </a>
 
-      <header className="br-header">
-        <div>
-          <h1>BriefReady</h1>
-          <p>
-            Paste a client request. Get a draft brief that separates what was said, what is vague and what is
-            missing, with the client&rsquo;s own words as proof.
-          </p>
-        </div>
-        <nav className="br-header-actions" aria-label="Primary actions">
+        <nav className="br-nav" aria-label="Primary navigation">
+          <a href="#workspace" className="br-nav-link">
+            Workspace
+          </a>
+          <a href="#review" className="br-nav-link">
+            Evidence
+          </a>
+          <a href="#draft-studio" className="br-nav-link">
+            Draft Brief
+          </a>
+          <a href="#reply" className="br-nav-link">
+            Client Reply
+          </a>
           <button
             type="button"
             id="history-btn"
+            className="br-nav-link"
             onClick={() => setHistoryOpen(true)}
             aria-label={`Open analysis history (${records.length} saved)`}
           >
-            <History size={16} aria-hidden="true" />
-            <span>History</span>
-            <span className="br-count-badge">{records.length}</span>
+            History<span className="br-nav-count">({records.length})</span>
           </button>
-          <button type="button" onClick={() => setShowIntro(true)} aria-label="Replay welcome screen">
-            <Sparkles size={15} aria-hidden="true" />
-            <span>Welcome</span>
-          </button>
+        </nav>
+
+        <div className="br-topbar-cta">
           {user ? (
             <button
               type="button"
+              className="br-btn br-sm-btn"
               onClick={() => void handleSignOut()}
               aria-label={`Sign out (${user.email || 'account'})`}
             >
-              <LogOut size={15} aria-hidden="true" />
+              <LogOut size={14} aria-hidden="true" />
               <span>Sign out</span>
             </button>
           ) : (
-            <button type="button" onClick={() => void handleSignIn()} aria-label="Sign in with Google">
-              <LogIn size={15} aria-hidden="true" />
+            <button
+              type="button"
+              className="br-btn br-pri br-sm-btn"
+              onClick={() => void handleSignIn()}
+              aria-label="Sign in with Google"
+            >
+              <LogIn size={14} aria-hidden="true" />
               <span>Sign in</span>
             </button>
           )}
-        </nav>
+        </div>
       </header>
 
-      <main className="br-main">
+      <main className="br-shell">
         {authError && (
-          <div className="br-panel" role="alert" style={{ borderColor: '#fb923c' }}>
+          <div className="br-panel" role="alert" style={{ borderColor: 'var(--ms-border)' }}>
             <span className="br-err">{authError}</span>
           </div>
         )}
 
-        <section className="br-panel" aria-labelledby="t1">
-          <h2 id="t1">Client request</h2>
-          <p className="br-mute">
-            Please do not paste confidential or personal data. If an AI key is configured on the server, the
-            text is sent for optional candidate extraction and every quote is verified by Evidence Lock;
-            otherwise it is analysed with the local rule engine.
-          </p>
-          <label htmlFor="inp" className="br-mute br-field-label">
-            Paste the request
-          </label>
-          <textarea
-            id="inp"
-            maxLength={MAX_CHARS}
-            value={inputText}
-            onChange={(e) => {
-              setInputText(e.target.value);
-              if (error) setError('');
-            }}
-            placeholder={DEFAULT_EXAMPLE}
-          />
-          <div className="br-row">
-            <button
-              type="button"
-              className="br-pri"
-              id="go"
-              disabled={analysing}
-              onClick={() => void handleAnalyse()}
-            >
-              {analysing ? 'Analysing…' : 'Analyse request'}
-            </button>
-            <button
-              type="button"
-              id="ex"
-              disabled={analysing}
-              onClick={() => {
-                setInputText(DEFAULT_EXAMPLE);
-                setError('');
-              }}
-            >
-              Try an example
-            </button>
-            <select
-              className="br-select"
-              aria-label="Load a sample request"
-              defaultValue=""
-              onChange={(e) => {
-                const chosen = e.target.value;
-                if (chosen) {
-                  setInputText(chosen);
-                  setError('');
-                  e.target.value = '';
-                }
-              }}
-            >
-              <option value="" disabled>
-                More samples…
-              </option>
-              {SAMPLE_OPTIONS.map((opt) => (
-                <option key={opt.label} value={opt.text}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-            {inputText && (
-              <button type="button" disabled={analysing} onClick={handleClearRequest}>
-                Clear
-              </button>
-            )}
-            <span className="br-mute" id="cnt">
-              {inputText.length} / {MAX_CHARS}
-            </span>
+        {/* Hero Split: Instant Request Studio + Interactive 3D Brief Architecture */}
+        <section id="workspace" className="br-hero-grid" aria-labelledby="hero-heading">
+          <div className="br-studio-card">
+            <div>
+              <h1 id="hero-heading" className="br-hero-title">
+                Clarity before you build.
+              </h1>
+              <p className="br-hero-lead">
+                Paste any client request. BriefReady separates confirmed facts, vague assumptions, and missing
+                decisions in real time—locked directly to the client&rsquo;s exact words.
+              </p>
+
+              <label htmlFor="inp" className="br-field-label" style={{ marginTop: 18 }}>
+                Client request
+              </label>
+              <textarea
+                id="inp"
+                maxLength={MAX_CHARS}
+                value={inputText}
+                onKeyDown={handleTextareaKeyDown}
+                onChange={(e) => {
+                  setInputText(e.target.value);
+                  if (error) setError('');
+                }}
+                placeholder={DEFAULT_EXAMPLE}
+              />
+            </div>
+
+            <div>
+              <div className="br-row" style={{ marginTop: 0 }}>
+                <button
+                  type="button"
+                  className="br-btn br-pri"
+                  id="go"
+                  onClick={() => void handleAnalyse()}
+                >
+                  <Zap size={15} aria-hidden="true" />
+                  <span>{aiRefining ? 'Refining with AI…' : 'Analyse request'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="br-btn"
+                  id="ex"
+                  onClick={() => {
+                    setInputText(DEFAULT_EXAMPLE);
+                    setError('');
+                    void handleAnalyse(DEFAULT_EXAMPLE);
+                  }}
+                >
+                  Try an example
+                </button>
+                <button
+                  type="button"
+                  className="br-btn"
+                  id="mobile-history-btn"
+                  onClick={() => setHistoryOpen(true)}
+                >
+                  <History size={15} aria-hidden="true" />
+                  <span>History ({records.length})</span>
+                </button>
+              </div>
+
+              <div className="br-row">
+                <select
+                  className="br-select"
+                  aria-label="Load a sample request"
+                  defaultValue=""
+                  onChange={(e) => {
+                    const chosen = e.target.value;
+                    if (chosen) {
+                      setInputText(chosen);
+                      setError('');
+                      e.target.value = '';
+                      void handleAnalyse(chosen);
+                    }
+                  }}
+                >
+                  <option value="" disabled>
+                    Load &amp; analyse sample…
+                  </option>
+                  {SAMPLE_OPTIONS.map((opt) => (
+                    <option key={opt.label} value={opt.text}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                {inputText && (
+                  <button
+                    type="button"
+                    className="br-btn br-sm-btn"
+                    onClick={() => {
+                      setInputText('');
+                      setError('');
+                      setSaveMessage('');
+                    }}
+                  >
+                    Clear
+                  </button>
+                )}
+                <span className="br-mute br-mono" id="cnt">
+                  {inputText.length} / {MAX_CHARS}
+                </span>
+              </div>
+
+              {error && (
+                <p className="br-err" id="err" role="alert" style={{ marginTop: 10, marginBottom: 0 }}>
+                  {error}
+                </p>
+              )}
+              {saveMessage && (
+                <p className="br-ok-note" role="status" style={{ marginTop: 8, marginBottom: 0 }}>
+                  {saveMessage}
+                </p>
+              )}
+            </div>
           </div>
-          {error && (
-            <p className="br-err" id="err" role="alert" style={{ marginTop: 10, marginBottom: 0 }}>
-              {error}
-            </p>
-          )}
-          {saveMessage && (
-            <p className="br-ok-note" role="status" style={{ marginTop: 8, marginBottom: 0 }}>
-              {saveMessage}
-            </p>
-          )}
+
+          <BriefReady3DStage
+            gateState={analysis ? analysis.gate.state : 'idle'}
+            keys={analysis ? analysis.keys : []}
+            selectedKey={selectedGateKey}
+            onSelectKey={handleSelectGateKey}
+          />
         </section>
 
         {analysis && (
-          <section id="review" ref={reviewRef} aria-live="polite" style={{ display: 'grid', gap: 18 }}>
+          <section id="review" ref={reviewRef} aria-live="polite" style={{ display: 'grid', gap: 22 }}>
+            {/* Start-Work Gate Summary & 5-Key Matrix */}
             <div className="br-panel">
-              <h2>Start-work gate</h2>
-              <div className="br-row">
-                <span id="gate" className={`br-gate ${analysis.gate.state}`}>
+              <div className="br-gate-strip">
+                <div>
+                  <h2>Start-work gate</h2>
+                  <p className="br-mute" id="meta" style={{ margin: '6px 0 0' }}>
+                    {analysis.gate.open_blocking.length > 0
+                      ? `Open: ${analysis.gate.open_blocking.join(', ')}`
+                      : 'All five key decisions are settled'}
+                    {' · '}
+                    Project type: {analysis.project_type}
+                    {' · '}
+                    {aiRefining
+                      ? 'Instant verified draft (AI refining…)'
+                      : analysis.ai_used
+                        ? 'AI-assisted draft (Evidence Lock verified)'
+                        : 'Rule-based draft (Evidence Lock verified)'}
+                  </p>
+                </div>
+                <span id="gate" className={`br-gate-badge ${analysis.gate.state}`}>
                   {GATE_LABEL[analysis.gate.state]}
                 </span>
-                <span className="br-mute" id="meta">
-                  {analysis.gate.open_blocking.length > 0
-                    ? `Open: ${analysis.gate.open_blocking.join(', ')}. `
-                    : 'All five key decisions are settled. '}
-                  Advisory only: you decide. Project type: {analysis.project_type}.{' '}
-                  {analysis.ai_used ? 'AI-assisted draft (Evidence Lock verified).' : 'Rule-based draft.'}
-                </span>
               </div>
+
               {analysis.ai_warning && (
                 <div className="br-warn-box" role="status">
                   {analysis.ai_warning}
                 </div>
               )}
-              <div className="br-chips" id="chips">
+
+              <div className="br-gate-matrix" id="chips">
                 {analysis.keys
                   .filter((k) => k.gate)
                   .map((k) => (
-                    <span key={k.key} className={`br-chip ${k.status}`}>
-                      {k.label}: {k.status}
-                    </span>
+                    <button
+                      key={k.key}
+                      type="button"
+                      className={`br-gate-cell${selectedGateKey === k.key ? ' active' : ''}`}
+                      onClick={() => handleSelectGateKey(k.key)}
+                    >
+                      <span className="br-gate-cell-label">{k.label}</span>
+                      <span className={`br-gate-cell-state ${k.status}`}>{k.status}</span>
+                    </button>
                   ))}
               </div>
             </div>
 
+            {/* Split Evidence Inspector */}
             <div className="br-two">
               <div className="br-panel">
                 <h2>Original request</h2>
-                <p className="br-mute" style={{ marginTop: 6 }}>
-                  <mark className="confirmed">Confirmed</mark> <mark className="unclear">Unclear</mark> Select
-                  a card to find its phrase.
+                <p className="br-mute" style={{ marginTop: 4 }}>
+                  <mark className="confirmed">Confirmed</mark> <mark className="unclear">Unclear</mark> · Select
+                  any finding or 3D pillar to highlight its phrase.
                 </p>
                 <OriginalHighlighted
                   text={analysedText}
@@ -666,8 +761,8 @@ export default function App() {
               </div>
 
               <div className="br-panel">
-                <h2>Findings</h2>
-                <div id="cards" style={{ marginTop: 8 }}>
+                <h2>Findings &amp; gaps</h2>
+                <div id="cards" style={{ marginTop: 10 }}>
                   {analysis.findings.length === 0 && analysis.missing.length === 0 && (
                     <p className="br-mute">No findings extracted for this text.</p>
                   )}
@@ -679,39 +774,53 @@ export default function App() {
                           key={f.id}
                           type="button"
                           className={`br-card ${f.label}${activeFindingId === f.id ? ' active' : ''}`}
-                          onClick={() => handleSelectFinding(f.id)}
+                          onClick={() => handleSelectFinding(f.id, f.key)}
                         >
-                          <span className="br-tag">{f.label === 'confirmed' ? 'Confirmed' : 'Unclear'}</span>{' '}
-                          {f.item}
-                          <div className="br-q">
-                            &ldquo;{f.quote}&rdquo; ({f.source})
+                          <div className="br-card-meta">
+                            <span className={`br-tag ${f.label}`}>
+                              {f.label === 'confirmed' ? 'Confirmed' : 'Unclear'}
+                            </span>
+                            <span className="br-mute">· {f.source}</span>
                           </div>
+                          <div>{f.item}</div>
+                          <div className="br-q">&ldquo;{f.quote}&rdquo;</div>
                         </button>
                       );
                     }
                     return (
-                      <div key={f.id} className={`br-card ${f.label}`} style={{ cursor: 'default' }}>
-                        <span className="br-tag">{f.label === 'confirmed' ? 'Confirmed' : 'Unclear'}</span>{' '}
-                        {f.item}
-                        <div className="br-q">
-                          &ldquo;{f.quote}&rdquo; ({f.source})
+                      <div key={f.id} className={`br-card ${f.label}`}>
+                        <div className="br-card-meta">
+                          <span className={`br-tag ${f.label}`}>
+                            {f.label === 'confirmed' ? 'Confirmed' : 'Unclear'}
+                          </span>
+                          <span className="br-mute">· {f.source}</span>
                         </div>
+                        <div>{f.item}</div>
+                        <div className="br-q">&ldquo;{f.quote}&rdquo;</div>
                       </div>
                     );
                   })}
                   {analysis.missing.map((m) => (
                     <div key={m.key} className="br-card missing">
-                      <span className="br-tag">Missing{m.blocking ? ' (blocking)' : ''}</span> {m.why}
+                      <div className="br-card-meta">
+                        <span className="br-tag missing">
+                          Missing{m.blocking ? ' (blocking)' : ''}
+                        </span>
+                      </div>
+                      <div>{m.why}</div>
                     </div>
                   ))}
                 </div>
               </div>
             </div>
 
-            <div className="br-panel">
+            {/* Draft Studio */}
+            <div id="draft-studio" className="br-panel">
               <h2>Draft brief</h2>
-              <p className="br-mute">Everything here is a draft. Edit freely.</p>
-              <label className="br-mute br-field-label" htmlFor="brief">
+              <p className="br-mute" style={{ marginTop: 4 }}>
+                Everything here is an editable draft grounded in your client&rsquo;s exact words.
+              </p>
+              <label className="br-field-label" htmlFor="brief">
                 Brief
               </label>
               <textarea
@@ -721,22 +830,22 @@ export default function App() {
                 onChange={(e) => setBriefText(e.target.value)}
               />
               <div className="br-row">
-                <button type="button" onClick={() => void handleCopy('brief', briefText)}>
+                <button type="button" className="br-btn" onClick={() => void handleCopy('brief', briefText)}>
                   {copyLabel('brief', 'Copy brief')}
                 </button>
                 <button
                   type="button"
-                  className="br-pri"
+                  className="br-btn br-pri"
                   disabled={savingEdits}
                   onClick={() => void handleSaveDraftEdits()}
                 >
                   {savingEdits ? 'Saving…' : 'Save edits to history'}
                 </button>
               </div>
-              <div className="br-two" style={{ marginTop: 14 }}>
+              <div className="br-two" style={{ marginTop: 18 }}>
                 <div>
                   <h3>Checklist</h3>
-                  <label className="br-mute br-field-label" htmlFor="chk">
+                  <label className="br-field-label" htmlFor="chk">
                     Checklist
                   </label>
                   <textarea
@@ -745,14 +854,14 @@ export default function App() {
                     onChange={(e) => setChecklistText(e.target.value)}
                   />
                   <div className="br-row">
-                    <button type="button" onClick={() => void handleCopy('chk', checklistText)}>
+                    <button type="button" className="br-btn" onClick={() => void handleCopy('chk', checklistText)}>
                       {copyLabel('chk', 'Copy checklist')}
                     </button>
                   </div>
                 </div>
                 <div>
                   <h3>Questions for the client</h3>
-                  <label className="br-mute br-field-label" htmlFor="qs">
+                  <label className="br-field-label" htmlFor="qs">
                     Questions
                   </label>
                   <textarea
@@ -761,7 +870,7 @@ export default function App() {
                     onChange={(e) => setQuestionsText(e.target.value)}
                   />
                   <div className="br-row">
-                    <button type="button" onClick={() => void handleCopy('qs', questionsText)}>
+                    <button type="button" className="br-btn" onClick={() => void handleCopy('qs', questionsText)}>
                       {copyLabel('qs', 'Copy questions')}
                     </button>
                   </div>

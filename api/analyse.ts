@@ -1,6 +1,6 @@
-import { analyse } from '../shared/engine';
-import { extractAiCandidates } from '../shared/gemini';
-import { validateAnalyseBody } from '../shared/validation';
+import { analyse } from '../shared/engine.ts';
+import { extractAiCandidates } from '../shared/gemini.ts';
+import { validateAnalyseBody } from '../shared/validation.ts';
 
 type ApiReq = { method?: string; body?: unknown };
 type ApiRes = {

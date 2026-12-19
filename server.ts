@@ -3,15 +3,16 @@ import express, { type Request, type Response } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { analyse, mergeReply } from './shared/engine';
-import { extractAiCandidates } from './shared/gemini';
-import { validateAnalyseBody, validateMergeBody } from './shared/validation';
+import { analyse, mergeReply } from './shared/engine.ts';
+import { extractAiCandidates } from './shared/gemini.ts';
+import { validateAnalyseBody, validateMergeBody } from './shared/validation.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
-const isProduction = process.env.NODE_ENV === 'production';
+const isProduction =
+  process.env.NODE_ENV === 'production' || process.env.npm_lifecycle_event === 'start';
 
 async function createServer() {
   const app = express();
@@ -62,6 +63,57 @@ async function createServer() {
     }
   });
 
+  app.post('/api/analyse-stream', async (req: Request, res: Response) => {
+    const validation = validateAnalyseBody(req.body);
+    if (!validation.ok) {
+      res.status(400).json({ detail: validation.error });
+      return;
+    }
+
+    const { text, overrides, useAi } = validation.data;
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    let closed = false;
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        closed = true;
+      }
+    });
+
+    try {
+      // Frame 0: emit instant rule-engine baseline immediately (<5ms)
+      const baseline = analyse(text, overrides, [], { aiUsed: false });
+      res.write(`event: baseline\ndata: ${JSON.stringify(baseline)}\n\n`);
+
+      if (!useAi) {
+        res.write(`event: complete\ndata: ${JSON.stringify(baseline)}\n\n`);
+        res.end();
+        return;
+      }
+
+      const aiOutcome = await extractAiCandidates(text);
+      if (closed) return;
+
+      const finalResult = analyse(text, overrides, aiOutcome.candidates, {
+        aiUsed: aiOutcome.aiUsed,
+        aiWarning: aiOutcome.aiWarning,
+      });
+      res.write(`event: complete\ndata: ${JSON.stringify(finalResult)}\n\n`);
+      res.end();
+    } catch (error) {
+      console.error('Error in POST /api/analyse-stream:', error);
+      if (!closed) {
+        res.write(
+          `event: error\ndata: ${JSON.stringify({ detail: 'Could not complete request analysis.' })}\n\n`,
+        );
+        res.end();
+      }
+    }
+  });
+
   app.post('/api/merge-reply', (req: Request, res: Response) => {
     const validation = validateMergeBody(req.body);
     if (!validation.ok) {
@@ -80,7 +132,9 @@ async function createServer() {
   });
 
   app.get('/downloads/briefready-vercel-ready.zip', (_req: Request, res: Response) => {
-    const zipPath = path.resolve(__dirname, 'public', 'downloads', 'briefready-vercel-ready.zip');
+    const publicZip = path.resolve(__dirname, 'public', 'downloads', 'briefready-vercel-ready.zip');
+    const distZip = path.resolve(__dirname, 'dist', 'downloads', 'briefready-vercel-ready.zip');
+    const zipPath = fs.existsSync(publicZip) ? publicZip : distZip;
     if (fs.existsSync(zipPath)) {
       res.download(zipPath, 'briefready-vercel-ready.zip');
     } else {

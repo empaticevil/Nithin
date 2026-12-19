@@ -90,7 +90,7 @@ export function HistoryDrawer({
           <div className="br-modal-title">
             <History size={20} aria-hidden="true" />
             <h2>Analysis History</h2>
-            <span className="br-chip">{records.length}</span>
+            <span className="br-mute br-mono">· {records.length} saved</span>
           </div>
           <button type="button" onClick={onClose} aria-label="Close history dashboard" className="br-icon-btn">
             <X size={18} />
@@ -196,7 +196,7 @@ export function HistoryDrawer({
                   return (
                     <article key={rec.id} className={`br-hcard${isSelected ? ' selected' : ''}`}>
                       <div className="br-hcard-top">
-                        <span className={`br-gate br-gate-sm ${rec.gateState}`}>{GATE_LABEL[rec.gateState]}</span>
+                        <span className={`br-gate-badge br-gate-sm ${rec.gateState}`}>{GATE_LABEL[rec.gateState]}</span>
                         <span className="br-mute br-hcard-time">{formatTimestamp(rec.updatedAtIso)}</span>
                       </div>
                       <h3 className="br-hcard-title">{rec.title}</h3>
@@ -267,7 +267,7 @@ export function HistoryDrawer({
               <aside className="br-history-detail" aria-label="Selected analysis details">
                 <div className="br-detail-head">
                   <div>
-                    <span className={`br-gate br-gate-sm ${selectedRecord.gateState}`}>
+                    <span className={`br-gate-badge br-gate-sm ${selectedRecord.gateState}`}>
                       {GATE_LABEL[selectedRecord.gateState]}
                     </span>
                     <h3 style={{ marginTop: 8 }}>{selectedRecord.title}</h3>

@@ -1,5 +1,5 @@
-import { MAX_CHARS, sanitizeOverrides } from './engine';
-import type { OverrideItem } from './types';
+import { MAX_CHARS, sanitizeOverrides } from './engine.ts';
+import type { OverrideItem } from './types.ts';
 
 export interface ValidatedAnalyseInput {
   text: string;

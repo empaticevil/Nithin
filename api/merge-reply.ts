@@ -1,5 +1,5 @@
-import { mergeReply } from '../shared/engine';
-import { validateMergeBody } from '../shared/validation';
+import { mergeReply } from '../shared/engine.ts';
+import { validateMergeBody } from '../shared/validation.ts';
 
 type ApiReq = { method?: string; body?: unknown };
 type ApiRes = {

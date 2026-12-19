@@ -181,10 +181,10 @@ export function ClientReplyPanel({
         placeholder="About 6 pages. Text from me by Friday. Minimal means white background, one font."
       />
       <div className="br-row">
-        <button type="button" className="br-pri" id="mg" disabled={checking} onClick={handleFindUpdates}>
+        <button type="button" className="br-btn br-pri" id="mg" disabled={checking} onClick={handleFindUpdates}>
           {checking ? 'Checking reply…' : 'Find updates'}
         </button>
-        <span className="br-mute">
+        <span className="br-mute br-mono">
           {replyText.length} / {MAX_CHARS}
         </span>
         {error && (
@@ -233,7 +233,7 @@ export function ClientReplyPanel({
             <div className="br-row">
               <button
                 type="button"
-                className="br-pri"
+                className="br-btn br-pri"
                 disabled={busyId === p.uid}
                 onClick={() => handleAcceptProposal(p)}
               >
@@ -241,6 +241,7 @@ export function ClientReplyPanel({
               </button>
               <button
                 type="button"
+                className="br-btn"
                 disabled={busyId === p.uid}
                 onClick={() => handleRejectProposal(p)}
               >
@@ -265,7 +266,7 @@ export function ClientReplyPanel({
             <div className="br-row">
               <button
                 type="button"
-                className="br-pri"
+                className="br-btn br-pri"
                 disabled={busyId === c.uid}
                 onClick={() => handleUseConflictReply(c)}
               >
@@ -273,6 +274,7 @@ export function ClientReplyPanel({
               </button>
               <button
                 type="button"
+                className="br-btn"
                 disabled={busyId === c.uid}
                 onClick={() => handleKeepOriginal(c)}
               >

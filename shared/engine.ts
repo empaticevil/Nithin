@@ -17,7 +17,7 @@ import type {
   OverrideItem,
   ProjectType,
   VagueTerm,
-} from './types';
+} from './types.ts';
 
 export const MAX_CHARS = 6000;
 export const MAX_OVERRIDES = 40;
